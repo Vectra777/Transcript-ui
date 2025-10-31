@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="16" fill="#3584e4"/>
+  <g fill="#ffffff">
+    <circle cx="32" cy="64" r="8"/>
+    <circle cx="48" cy="48" r="6"/>
+    <circle cx="48" cy="80" r="6"/>
+    <circle cx="64" cy="40" r="6"/>
+    <circle cx="64" cy="64" r="8"/>
+    <circle cx="64" cy="88" r="6"/>
+    <circle cx="80" cy="48" r="6"/>
+    <circle cx="80" cy="80" r="6"/>
+    <circle cx="96" cy="64" r="8"/>
+    <path d="M 20 100 Q 40 95 64 95 Q 88 95 108 100" stroke="#ffffff" stroke-width="3" fill="none"/>
+  </g>
+  <text x="64" y="24" font-family="sans-serif" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle">T</text>
+</svg>

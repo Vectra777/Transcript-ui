@@ -17,6 +17,29 @@ import whisper
 from difflib import SequenceMatcher
 import textwrap
 
+# Import audio browsing functions
+try:
+    from audio_browsing import list_application_sinks, get_sink_monitor_for_app
+except ImportError:
+    # If running from different location, try relative import
+    try:
+        from transcription.audio_browsing import list_application_sinks, get_sink_monitor_for_app
+    except ImportError:
+        # Functions not available, will handle gracefully
+        list_application_sinks = None
+        get_sink_monitor_for_app = None
+
+# Import video processing function
+try:
+    from video_processing import extract_audio_from_video
+except ImportError:
+    # If running from different location, try relative import
+    try:
+        from transcription.video_processing import extract_audio_from_video
+    except ImportError:
+        # Function not available, will handle gracefully
+        extract_audio_from_video = None
+
 
 def _supports_color():
     return sys.stdout.isatty()
@@ -42,7 +65,7 @@ def err(msg):
 
 epilog = textwrap.dedent('''
 Examples:
-    # List pulse sources
+    # List audio sources
     python3 main.py --list
 
     # Stream from a running app, 3s chunks, stop with 'q'
@@ -62,12 +85,14 @@ parser = argparse.ArgumentParser(
 )
 
 # If --capture is used we will list/select a PulseAudio/PipeWire source (monitor) and record via ffmpeg
-parser.add_argument("audio_file", nargs="?", type=str, default=None, help="Path to the audio file to transcribe.")
+parser.add_argument("audio_file", nargs="?", type=str, default=None, help="Path to the audio or video file to transcribe.")
 parser.add_argument("-m", "--model", type=str, default="base", help="Whisper model to use for transcription")
 parser.add_argument("-l", "--language", type=str, default=None, help="Language of the audio file")
 parser.add_argument("-o", "--output", type=str, default=None, help="Path to save the transcription output")
 parser.add_argument("--list", action="store_true", help="List available audio sources and exit")
+parser.add_argument("--list-apps", action="store_true", help="List currently playing applications and exit")
 parser.add_argument("--capture", action="store_true", help="Capture audio from a running app (PulseAudio/PipeWire monitor source)")
+parser.add_argument("--capture-app", action="store_true", help="Capture audio from a specific application (shows interactive menu)")
 parser.add_argument("--device", type=str, default=None, help="PulseAudio source name to capture (if omitted you'll be prompted)")
 parser.add_argument("--duration", type=float, default=None, help="Seconds to record when using --capture (omit when using --stop-key)")
 parser.add_argument("--stream", action="store_true", help="Stream and transcribe while recording (chunked, near-real-time)")
@@ -76,7 +101,7 @@ parser.add_argument("-k","--stop-key", type=str, default="ENTER", help="Press th
 parser.add_argument("--model-device", type=str, default="cuda", help="Device to load the model on: 'cpu' or 'cuda' (default: cuda)")
 
 
-def list_pulse_sources():
+def list_sources():
     """Return a list of (index, name, desc) for pactl sources."""
     try:
         out = subprocess.check_output(["pactl", "list", "short", "sources"], text=True)
@@ -86,7 +111,6 @@ def list_pulse_sources():
     lines = [l.strip() for l in out.splitlines() if l.strip()]
     sources = []
     for i, line in enumerate(lines):
-        # Format: index\tsource_name\tmodule\t... we take the 2nd column
         parts = line.split('\t')
         if len(parts) >= 2:
             name = parts[1]
@@ -95,8 +119,67 @@ def list_pulse_sources():
     return sources
 
 
-def choose_source_interactive(sources):
-    print("Available PulseAudio / PipeWire sources:")
+def choose_application():
+    """
+    Show a list of currently playing applications and let user choose one.
+    Returns the monitor source name for that application, or None.
+    """
+    if list_application_sinks is None or get_sink_monitor_for_app is None:
+        err("Audio browsing functions not available. Make sure audio_browsing.py is in the same directory.")
+        return None
+    
+    apps = list_application_sinks()
+    
+    if not apps:
+        print("No applications currently playing audio.")
+        print("Please start playing audio in an application (Firefox, game, music player, etc.) and try again.")
+        return None
+    
+    # Check if stdin is a pipe (being called from UI) or a tty (interactive terminal)
+    is_interactive = sys.stdin.isatty()
+    
+    if is_interactive:
+        # Interactive mode: show full prompts
+        print("\n=== Currently Playing Applications ===\n")
+        for i, app in enumerate(apps):
+            print(f"[{i}] {app.get('app_name', 'Unknown Application')}")
+            print(f"    Binary: {app.get('app_binary', 'unknown')}")
+            print()
+        
+        sel = input(f"Enter number of the application to capture [0-{len(apps)-1}]: ")
+    else:
+        # Non-interactive mode (called from UI): suppress prompts, just read from stdin
+        sel = sys.stdin.readline().strip()
+    
+    try:
+        idx = int(sel)
+        if 0 <= idx < len(apps):
+            app = apps[idx]
+            app_sink = app.get('sink', '').strip()
+            app_name = app.get('app_name', 'Unknown')
+            
+            # Get the monitor source for this app's sink
+            monitor_source = get_sink_monitor_for_app(app_sink)
+            
+            if monitor_source:
+                if is_interactive:
+                    info(f"Selected: {app_name} -> {monitor_source}")
+                return monitor_source
+            else:
+                err(f"Could not find monitor source for {app_name}")
+                return None
+        else:
+            if is_interactive:
+                print(f"Invalid selection. Please enter a number between 0 and {len(apps)-1}")
+            return None
+    except ValueError:
+        if is_interactive:
+            print("Invalid input. Please enter a number.")
+        return None
+
+
+def choose_source(sources):
+    print("Available audio sources:")
     for i, name, desc in sources:
         print(f"[{i}] {name}")
     sel = input("Enter number of the source to capture (or press Enter to pick default): ")
@@ -139,8 +222,8 @@ def record_from_source(source_name: str, duration: float) -> str:
 
     # If duration is provided, add -t <duration> so ffmpeg exits automatically.
     if duration is not None:
-        cmd.insert(-2, str(duration))
         cmd.insert(-2, "-t")
+        cmd.insert(-2, str(duration))
 
     info(f"Recording from {source_name} to {tmp_path}")
     info("ffmpeg command: " + " ".join(cmd))
@@ -432,7 +515,7 @@ def main():
 
     # If user only asked to list sources, do that and exit
     if args.list:
-        sources = list_pulse_sources()
+        sources = list_sources()
         if not sources:
             print("No sources found or `pactl` unavailable.")
             sys.exit(1)
@@ -440,21 +523,53 @@ def main():
             print(f"[{i}] {name}")
         sys.exit(0)
 
+    # If user asked to list applications, do that and exit
+    if args.list_apps:
+        if list_application_sinks is None:
+            err("Audio browsing functions not available. Make sure audio_browsing.py is in the same directory.")
+            sys.exit(1)
+        
+        apps = list_application_sinks()
+        if not apps:
+            print("No applications currently playing audio.")
+            sys.exit(1)
+        print("\n=== Currently Playing Applications ===\n")
+        for i, app in enumerate(apps):
+            print(f"[{i}] {app.get('app_name', 'Unknown Application')}")
+            print(f"    Binary: {app.get('app_binary', 'unknown')}")
+            print(f"    Sink: {app.get('sink', 'unknown')}")
+            print()
+        sys.exit(0)
+
     audio_path = None
 
-    if args.capture:
-        sources = list_pulse_sources()
-        if not sources:
-            print("No PulseAudio sources found. Make sure PulseAudio or PipeWire with Pulse emulation is running.")
+    # Handle --capture-app (capture from specific application)
+    if args.capture_app:
+        source = choose_application()
+        if not source:
+            err("No application selected or no monitor source found.")
             sys.exit(1)
+        
+        # Set capture mode to True so the rest of the logic works
+        args.capture = True
+        args.device = source
 
+    if args.capture:
+        # If device already set (e.g., from --capture-app), use it
         if args.device:
             source = args.device
         else:
-            source = choose_source_interactive(sources)
-        # Start a stop watcher if user asked for a stop key
+            # Otherwise list sources and let user choose
+            sources = list_sources()
+            if not sources:
+                print("No PulseAudio sources found. Make sure PulseAudio or PipeWire with Pulse emulation is running.")
+                sys.exit(1)
+            source = choose_source(sources)
+        
+        # Start a stop watcher if user asked for a stop key AND didn't specify a duration
+        # (if duration is set, ffmpeg will stop automatically)
         stop_event = None
-        if args.stop_key:
+        if args.stop_key and args.duration is None:
             stop_event = _start_stop_watcher(args.stop_key)
 
         # If streaming is requested, start the streaming partial-transcribe loop and exit
@@ -502,15 +617,65 @@ def main():
 
     elif args.audio_file:
         audio_path = args.audio_file
+        temp_audio_file = None  # Track if we created a temporary file
+        
+        # Check if it's a video file that needs audio extraction
+        video_extensions = ['.mp4', '.avi', '.mkv', '.mov', '.webm', '.flv', '.wmv', '.m4v', '.mpg', '.mpeg']
+        file_ext = os.path.splitext(audio_path)[1].lower()
+        
+        if file_ext in video_extensions:
+            if extract_audio_from_video is None:
+                print("Error: Video processing not available. video_processing.py not found.")
+                sys.exit(1)
+            
+            info(f"Detected video file: {audio_path}")
+            info("Extracting audio from video...")
+            
+            # Extract audio to temporary file
+            temp_audio_file = extract_audio_from_video(audio_path)
+            
+            if temp_audio_file is None:
+                print("Error: Failed to extract audio from video file.")
+                sys.exit(1)
+            
+            # Use the extracted audio for transcription
+            audio_path = temp_audio_file
+            info(f"Audio extracted to: {audio_path}")
     else:
         print("No input provided. Either pass an audio file, or use --capture to record from a running app. Use --list to see sources.")
         sys.exit(1)
 
-    model = whisper.load_model(args.model, device="cuda")
+    # Load model on specified device
+    device = args.model_device if hasattr(args, 'model_device') else "cuda"
+    info(f"Loading Whisper model '{args.model}' on {device}...")
+    model = whisper.load_model(args.model, device=device)
 
     try:
-        audio = whisper.load_audio(audio_path)
-        audio = whisper.pad_or_trim(audio)
+        # Use model.transcribe() which handles long files automatically
+        # It chunks the audio, applies VAD, and processes segments
+        info(f"Transcribing audio file: {audio_path}")
+        
+        transcribe_options = {
+            "language": args.language,
+            "task": "transcribe",
+            "verbose": True,  # Show progress during transcription
+        }
+        
+        result = model.transcribe(audio_path, **transcribe_options)
+        
+        # Print the full transcription
+        print("\n" + "="*60)
+        print("TRANSCRIPTION:")
+        print("="*60)
+        print(result["text"])
+        print("="*60)
+        
+        # If output file specified, save the transcription
+        if args.output:
+            with open(args.output, 'w', encoding='utf-8') as f:
+                f.write(result["text"])
+            info(f"Transcription saved to: {args.output}")
+        
     finally:
         # Remove temporary recording if we created one
         if args.capture and audio_path and os.path.exists(audio_path):
@@ -518,19 +683,14 @@ def main():
                 os.unlink(audio_path)
             except Exception:
                 pass
-
-    mel = whisper.log_mel_spectrogram(audio, n_mels=model.dims.n_mels).to(model.device)
-    _, probs = model.detect_language(mel)
-    print(f"Detected language: {max(probs, key=probs.get)}")
-
-    if args.language:
-        options = whisper.DecodingOptions(language=args.language)
-    else:
-        options = whisper.DecodingOptions()
-
-    result = whisper.decode(model, mel, options)
-
-    print(result.text)
+        
+        # Remove temporary video audio extraction if we created one
+        if hasattr(locals(), 'temp_audio_file') and temp_audio_file and os.path.exists(temp_audio_file):
+            try:
+                os.unlink(temp_audio_file)
+                info(f"Cleaned up temporary audio file: {temp_audio_file}")
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":

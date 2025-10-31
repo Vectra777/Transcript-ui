@@ -1,0 +1,67 @@
+{
+  "app-id": "com.conv.transcript",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "47",
+  "sdk": "org.gnome.Sdk",
+  "command": "transcript-ui",
+  "build-options": {
+    "build-args": [
+      "--share=network"
+    ]
+  },
+  "finish-args": [
+    "--share=ipc",
+    "--socket=fallback-x11",
+    "--socket=wayland",
+    "--socket=pulseaudio",
+    "--socket=session-bus",
+    "--device=all",
+    "--device=dri",
+    "--filesystem=home",
+    "--share=network",
+    "--own-name=com.conv.transcript",
+    "--allow=devel",
+    "--filesystem=/sys/class/drm:ro"
+  ],
+  "modules": [
+    {
+      "name": "python3-dependencies",
+      "buildsystem": "simple",
+      "build-commands": [
+        "pip3 install --prefix=${FLATPAK_DEST} --no-cache-dir numpy",
+        "pip3 install --prefix=${FLATPAK_DEST} --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cu121",
+        "pip3 install --prefix=${FLATPAK_DEST} --no-cache-dir openai-whisper"
+      ],
+      "sources": [
+        {
+          "type": "file",
+          "path": "requirements.txt"
+        }
+      ]
+    },
+    {
+      "name": "transcript",
+      "buildsystem": "simple",
+      "build-commands": [
+        "mkdir -p ${FLATPAK_DEST}/share/transcript",
+        "cp main.py ${FLATPAK_DEST}/share/transcript/",
+        "cp -r ui ${FLATPAK_DEST}/share/transcript/",
+        "cp -r transcription ${FLATPAK_DEST}/share/transcript/",
+        "cp -r config ${FLATPAK_DEST}/share/transcript/",
+        "cp -r utils ${FLATPAK_DEST}/share/transcript/",
+        "mkdir -p ${FLATPAK_DEST}/bin",
+        "cat > ${FLATPAK_DEST}/bin/transcript-ui << 'EOF'\n#!/bin/bash\ncd /app/share/transcript\nexec python3 main.py \"$@\"\nEOF",
+        "chmod +x ${FLATPAK_DEST}/bin/transcript-ui",
+        "install -D com.conv.transcript.desktop ${FLATPAK_DEST}/share/applications/com.conv.transcript.desktop",
+        "install -D com.conv.transcript.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/com.conv.transcript.svg"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": "."
+        }
+      ]
+    }
+  ]
+}
+
