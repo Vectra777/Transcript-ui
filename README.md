@@ -1,6 +1,6 @@
 # Transcript
 
-Audio and video transcription using OpenAI Whisper.
+GUI Audio and video transcription using OpenAI Whisper.
 
 ## Features
 
@@ -8,7 +8,6 @@ Audio and video transcription using OpenAI Whisper.
 - Transcribe video files (MP4, MKV, AVI, etc.)
 - Capture live audio from system sources
 - Record from specific applications
-- GPU acceleration support
 
 ## Installation
 
@@ -20,7 +19,7 @@ pip install -r requirements.txt
 python3 main.py
 ```
 
-### Flatpak (Recommended)
+### Flatpak build
 ```bash
 flatpak-builder --user --install build com.conv.transcript.json
 flatpak run com.conv.transcript
@@ -28,7 +27,7 @@ flatpak run com.conv.transcript
 
 ## Usage
 
-**GUI:** Run `python3 main.py` or launch from applications menu (Flatpak).
+**GUI:** Run `python3 main.py`
 
 **CLI:** 
 ```bash
@@ -48,7 +47,3 @@ flatpak run com.conv.transcript
 - GTK 4
 - FFmpeg
 - CUDA (optional, for GPU acceleration)
-
-## License
-
-MIT
