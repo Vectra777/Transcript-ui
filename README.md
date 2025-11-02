@@ -11,6 +11,52 @@ GUI Audio and video transcription using OpenAI Whisper.
 
 ## Installation
 
+### Dependencies
+
+Before installing, make sure you have the following dependencies:
+
+**Required:**
+- Python 3.10+
+- GTK 4
+
+**Optional but Recommended:**
+
+**FFmpeg** (required for video transcription and audio capture):
+```bash
+# Ubuntu/Debian
+sudo apt install ffmpeg
+
+# Fedora
+sudo dnf install ffmpeg
+
+# Arch Linux
+sudo pacman -S ffmpeg
+
+# macOS
+brew install ffmpeg
+```
+
+**CUDA Toolkit** (for GPU acceleration - significantly faster transcription):
+```bash
+# Ubuntu/Debian (CUDA 12.x)
+wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/cuda-keyring_1.1-1_all.deb
+sudo dpkg -i cuda-keyring_1.1-1_all.deb
+sudo apt update
+sudo apt install cuda-toolkit-12-1
+
+# Fedora
+sudo dnf install cuda
+
+# Arch Linux
+sudo pacman -S cuda
+
+# Verify installation
+nvcc --version
+nvidia-smi
+```
+
+**Note:** CUDA requires an NVIDIA GPU. For AMD/Intel GPUs, the app will automatically fall back to CPU mode.
+
 ### From Source
 ```bash
 python3 -m venv env
@@ -41,9 +87,15 @@ flatpak run com.conv.transcript
 ./transcription/transcript.py --capture-app
 ```
 
-## Requirements
+## Feature Requirements
 
-- Python 3.10+
-- GTK 4
-- FFmpeg
-- CUDA (optional, for GPU acceleration)
+| Feature | Requires |
+|---------|----------|
+| Audio file transcription | Python + Whisper (included) |
+| Video file transcription | FFmpeg |
+| Audio capture/recording | FFmpeg + PulseAudio/PipeWire |
+| GPU acceleration | NVIDIA GPU + CUDA Toolkit |
+
+**Without FFmpeg:** Audio files only (no video or capture)  
+**Without CUDA:** CPU mode only (slower but works on any system)
+
